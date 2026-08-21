@@ -1,166 +1,203 @@
-# Laboratorio 2 - Redes: Detección y Corrección de Errores
+# Laboratorio 2 - Detección y corrección de errores
 
-**Algoritmos:** Hamming(7,4) para corrección + Fletcher para detección  
-**Lenguaje:** Python 3.8+  
-**Protocolo:** TCP/IP en `127.0.0.1:5000`
+CC3067 Redes, Universidad del Valle de Guatemala, Ciclo 2 de 2026.
+
+Dos aplicaciones que se comunican por sockets TCP a través de un canal con ruido
+simulado. El emisor está en **Python** y el receptor en **Java**
+
+| Algoritmo                   | Tipo       | Dónde                                        |
+| --------------------------- | ---------- | -------------------------------------------- |
+| Hamming `(m + r + 1) ≤ 2^r` | Corrección | Emisor codifica, receptor verifica y corrige |
+| Fletcher checksum           | Detección  | Emisor calcula, receptor verifica            |
 
 ---
 
-## Estructura del Proyecto
+## Requisitos
+
+- Python 3.8 o superior (el emisor no usa dependencias externas)
+- JDK 8 o superior (probado con OpenJDK 21)
+- Solo para las gráficas: `matplotlib` y `pandas`
+
+---
+
+## Estructura
 
 ```
-lab2-redes/
-├── README.md                     ← Este archivo
-├── emisor/
-│   ├── src/
-│   │   ├── main.py              ← Programa principal (cliente)
-│   │   ├── hamming.py           ← Codificación Hamming(7,4)
-│   │   └── __init__.py          ← Vacío (marca como paquete)
+Lab2-redes/
+├── .env                        host y puerto compartidos por ambas apps
+├── emisor/                     aplicación emisora (Python)
 │   ├── Makefile
-│   └── requirements.txt
-├── receptor/
-│   ├── src/
-│   │   ├── main.py              ← Programa principal (servidor) [TODO]
-│   │   ├── fletcher.py          ← Implementar: Fletcher para detección
-│   │   └── __init__.py
+│   ├── requirements.txt
+│   └── src/
+│       ├── main.py             capas aplicación, ruido y transmisión
+│       ├── trama.py            formato de trama y capa de enlace
+│       ├── hamming.py          código de Hamming genérico
+│       ├── fletcher.py         checksum de Fletcher
+│       └── config.py           lectura del .env
+├── receptor/                   aplicación receptora (Java)
 │   ├── Makefile
-│   └── requirements.txt
-├── docs/
-│   └── Laboratorio2_Reporte.pdf
+│   └── src/
+│       ├── Main.java           orquesta el flujo, escucha en bucle
+│       ├── Transmision.java    capa de transmisión (socket servidor)
+│       ├── Presentacion.java   capa de presentación (binario a texto)
+│       ├── Aplicacion.java     capa de aplicación (muestra y responde)
+│       ├── Config.java         lectura del .env
+│       └── Enlace/
+│           ├── Enlace.java     capa de enlace, lee el header y despacha
+│           ├── Hamming.java    verificación y corrección
+│           └── Fletcher.java   verificación del checksum
 └── pruebas/
-    ├── resultados/              ← CSVs de pruebas
-    └── graficas/                ← Gráficas generadas
+    ├── test_automatico.py      corrida masiva por socket, genera el CSV
+    ├── generar_graficas.py     gráficas a partir del CSV
+    ├── resultados/             pruebas.csv y el reporte
+    └── graficas/               PNG generados
 ```
 
 ---
 
-## Acuerdos Técnicos
+## Configuración
 
-| Punto | Valor |
-|-------|-------|
-| **IP** | `127.0.0.1` |
-| **Puerto** | `5000` |
-| **Protocolo** | TCP |
-| **Emisor** | Python + Hamming(7,4) |
-| **Receptor** | Python + Fletcher |
-| **Encoding** | ASCII 8 bits/carácter |
-| **Bloque Hamming** | 4 bits datos → 7 bits codificados |
+El host y el puerto viven en un solo lugar, el archivo `.env` de la raíz. Las dos
+aplicaciones lo leen, así que cambiarlo ahí basta para cambiar ambas.
+
+```
+HOST=127.0.0.1
+PUERTO=5000
+```
+
+`HOST` es la dirección de la máquina donde corre el **receptor**. Si prueban en la
+misma computadora se queda en `127.0.0.1`; si usan dos máquinas, va la IP real de
+la del receptor. El receptor ignora ese campo (escucha en todas sus interfaces),
+solo el emisor lo usa para conectarse.
 
 ---
 
-## Formato de Trama
+## Cómo ejecutar
 
-```
-[LONG_MSG (16 bits)] + [HAMMING_BITS] + ["|" + TASA_ERROR]
-```
+El receptor va primero, siempre. Necesitás dos terminales.
 
-**Ejemplo:**
-- Mensaje: `"Hola"` (4 caracteres × 8 bits = 32 bits)
-- Hamming (32 ÷ 4 = 8 bloques × 7 bits = 56 bits)
-- Trama: `0000000000100000` (16 bits = 32 en decimal) + `[56 bits]` + `|0.0100`
+### Terminal 1: receptor
 
----
-
-## Cómo Ejecutar
-
-### Opción 1: Usando Makefile
-
-**Terminal 1 (Receptor):**
 ```bash
 cd receptor
-make run
-# Queda esperando conexión en 127.0.0.1:5000
+javac -encoding UTF-8 -d bin -sourcepath src src/Main.java
+java -cp bin Main
 ```
 
-**Terminal 2 (Emisor):**
+Queda escuchando y **no se cierra entre mensajes**: podés mandarle tramas todas las
+veces que quieras sin reiniciarlo. `Ctrl+C` para detenerlo.
+
+Solo hay que recompilar cuando se modifica un archivo `.java`.
+
+Opciones:
+
 ```bash
-cd emisor
-make run
-# Pide: mensaje, tasa de error
-# Envía la trama y muestra respuesta
+java -cp bin Main 5001        # ignora el puerto del .env
+java -cp bin Main -s          # modo silencioso, para la corrida de pruebas
 ```
 
-### Opción 2: Directo con Python
+### Terminal 2: emisor
 
-**Terminal 1:**
-```bash
-cd receptor/src
-python3 main.py
-```
-
-**Terminal 2:**
 ```bash
 cd emisor/src
-python3 main.py
+python main.py
 ```
 
----
+Pregunta cuatro cosas:
 
-## Tests
+| Pregunta      | Qué es                                                                              |
+| ------------- | ----------------------------------------------------------------------------------- |
+| Mensaje       | El texto a enviar                                                                   |
+| Algoritmo     | `hamming` o `fletcher`                                                              |
+| Bloque        | Hamming: `4`, `8`, `16`, o `0` para el mensaje completo. Fletcher: `8`, `16` o `32` |
+| Tasa de error | Probabilidad de que cada bit se voltee: `1/100`, `0.01` o `0`                       |
 
-**Test de Hamming (verifica que codifica/decodifica bien):**
+También acepta todo por flags, sin preguntar nada:
+
 ```bash
-cd emisor/src
-python3 hamming.py
+python main.py --mensaje "Hola" --algoritmo hamming --bloque 8 --tasa 1/100
 ```
 
-**Test de Fletcher (cuando esté hecho):**
+Flags disponibles: `--mensaje`, `--algoritmo`, `--bloque`, `--tasa`, `--host`,
+`--puerto`, `--semilla`. Lo que no se pase, se pregunta. `--semilla` fija el ruido
+para poder repetir una corrida idéntica.
+
+### Con Makefile
+
+Ambas carpetas tienen `Makefile` (`make run`, `make build`, `make clean`). En
+Windows `make` no viene instalado, así que ahí conviene usar los comandos directos
+de arriba.
+
+---
+
+## Formato de trama
+
+Lo más importante del acuerdo entre las dos aplicaciones. Todo son caracteres
+`'0'` y `'1'`, terminados en salto de línea:
+
+```
+[2 bits ALGORITMO][2 bits BLOQUE][16 bits LONGITUD][PAYLOAD]
+```
+
+| Campo     | Valores                                                                                                          |
+| --------- | ---------------------------------------------------------------------------------------------------------------- |
+| ALGORITMO | `00` Hamming, `01` Fletcher                                                                                      |
+| BLOQUE    | Hamming: `00`=4, `01`=8, `10`=16, `11`=mensaje completo. Fletcher: `00`=8, `01`=16, `10`=32                      |
+| LONGITUD  | Bits del mensaje ASCII original, sin padding ni redundancia                                                      |
+| PAYLOAD   | Hamming: codewords de `n = m + r` bits concatenados. Fletcher: datos con padding + checksum de `2 × bloque` bits |
+
+El ruido se aplica **solo al PAYLOAD**. El header es metadata que la capa de
+transmisión necesita para saber cómo leer la trama; si se corrompiera, el receptor
+no sabría ni qué algoritmo aplicar y las pruebas dejarían de medir el algoritmo.
+
+El receptor contesta una línea:
+
+```
+OK|algoritmo|bloque|bitsCorregidos|mensaje
+ERROR|algoritmo|bloque|detalle
+```
+
+El mensaje va al final porque puede contener el separador `|`.
+
+---
+
+## Pruebas
+
+Levantá el receptor en modo silencioso y corré la suite:
+
 ```bash
-cd receptor/src
-python3 fletcher.py
+# Terminal 1
+cd receptor && java -cp bin Main -s
+
+# Terminal 2
+cd pruebas
+python test_automatico.py
 ```
 
----
+Para las gráficas:
 
-## Division de Trabajo
+```bash
+pip install matplotlib pandas
+python generar_graficas.py
+```
 
-- **Emisor (vos):** ✅ Hecho
-  - Capa Aplicación: pedir mensaje + tasa error
-  - Capa Presentación: texto ↔ binario
-  - Capa Enlace: Hamming(7,4)
-  - Capa Ruido: introducir errores
-  - Capa Transmisión: socket cliente
+Genera cuatro PNG en `pruebas/graficas/`:
 
-- **Receptor (tu compañera):** TODO
-  - Capa Transmisión: socket servidor
-  - Capa Enlace: decodificar Hamming + Fletcher
-  - Capa Presentación: binario → texto
-  - Capa Aplicación: mostrar resultado
+| Archivo               | Qué muestra                                                    |
+| --------------------- | -------------------------------------------------------------- |
+| `exito_vs_error.png`  | Entrega correcta según la probabilidad de error                |
+| `overhead.png`        | Bits de redundancia según el tamaño del mensaje                |
+| `exito_vs_tamano.png` | Entrega correcta según el tamaño del mensaje                   |
+| `desenlaces.png`      | Correcto, error detectado y fallo silencioso por configuración |
 
----
+Cada envío se clasifica en tres desenlaces:
 
-## Notas Importantes
+- **entregado correcto**: el texto llegó igual al original
+- **error detectado**: el receptor avisó que la trama venía rota
+- **fallo silencioso**: el receptor reportó éxito pero entregó un texto distinto
 
-1. **Orden de ejecución:** Receptor PRIMERO (queda escuchando), luego Emisor
-2. **Cambio de puerto:** Si `5000` está en uso, cambiar en ambos archivos main.py
-3. **Encoding:** Asegurarse que ambos usen UTF-8 / ASCII correctamente
-4. **Hamming:** Cada bloque de 4 bits → 7 bits codificados (overhead ~75%)
-
----
-
-## Debugging
-
-**Si dice "Connection refused":**
-- El receptor no está corriendo
-- Puerto 5000 ya está en uso (cambiar en ambos main.py)
-
-**Si el mensaje no se recupera:**
-- Error en la decodificación Hamming (revisar fletcher.py)
-- Tasa de error muy alta (>1 error/bloque)
+Esa tercera categoría es la que separa a los dos algoritmos: Hamming corrige mal
+cuando hay dos o más errores en un bloque y no se da cuenta, mientras que Fletcher
+nunca entrega un dato malo haciéndolo pasar por bueno.
 
 ---
-
-## Pruebas Recomendadas
-
-1. **Sin error** (0/1): verifica que la comunicación funciona
-2. **Error bajo** (1/1000): Hamming debe corregir
-3. **Error medio** (1/100): Fletcher debe detectar si es incorregible
-4. **Error alto** (1/10): ambos algoritmos detectan degradación
-
----
-
-## Referencias
-
-- Hamming(7,4): [Wikipedia](https://en.wikipedia.org/wiki/Hamming(7,4))
-- Fletcher's checksum: [Wikipedia](https://en.wikipedia.org/wiki/Fletcher%27s_checksum)
-- TCP/IP sockets Python: [docs.python.org](https://docs.python.org/3/library/socket.html)
