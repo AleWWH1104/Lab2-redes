@@ -6,22 +6,37 @@ public class Main {
     public static void main(String[] args) {
         // El argumento de linea de comandos gana sobre el .env
         int puerto = Config.getInt("PUERTO", 5000);
-        if (args.length > 0) {
+        boolean silencioso = false;
+
+        for (String arg : args) {
+            if (arg.equals("-s") || arg.equals("--silencioso")) {
+                silencioso = true;
+                continue;
+            }
             try {
-                puerto = Integer.parseInt(args[0]);
+                puerto = Integer.parseInt(arg);
             } catch (NumberFormatException e) {
-                System.err.println("Puerto invalido: " + args[0]);
+                System.err.println("Argumento invalido: " + arg);
+                System.err.println("Uso: java -cp bin Main [puerto] [-s|--silencioso]");
                 System.exit(1);
             }
         }
 
         try (Transmision transmision = new Transmision(puerto)) {
             System.out.println("Receptor escuchando en el puerto " + transmision.getPuerto());
+            if (silencioso) {
+                System.out.println("Modo silencioso: solo se reporta el total atendido.");
+            }
             System.out.println("Ctrl+C para detener.");
             System.out.println();
 
+            long atendidas = 0;
             while (true) {
-                atenderConexion(transmision);
+                atenderConexion(transmision, silencioso);
+                atendidas++;
+                if (silencioso && atendidas % 500 == 0) {
+                    System.out.println("tramas atendidas: " + atendidas);
+                }
             }
         } catch (IOException e) {
             System.err.println("No se pudo abrir el puerto " + puerto + ": " + e.getMessage());
@@ -29,18 +44,22 @@ public class Main {
         }
     }
 
-    private static void atenderConexion(Transmision transmision) {
+    private static void atenderConexion(Transmision transmision, boolean silencioso) {
         try (Transmision.Conexion conexion = transmision.esperarConexion()) {
             String tramaBinaria = conexion.recibirInformacion();
 
             if (tramaBinaria == null || tramaBinaria.isEmpty()) {
-                System.out.println("Conexion desde " + conexion.getOrigen() + " sin datos.");
-                System.out.println();
+                if (!silencioso) {
+                    System.out.println("Conexion desde " + conexion.getOrigen() + " sin datos.");
+                    System.out.println();
+                }
                 return;
             }
 
-            System.out.println("Trama desde " + conexion.getOrigen()
-                    + " (" + tramaBinaria.length() + " bits)");
+            if (!silencioso) {
+                System.out.println("Trama desde " + conexion.getOrigen()
+                        + " (" + tramaBinaria.length() + " bits)");
+            }
 
             Enlace.Resultado resultado = Enlace.verificarIntegridad(tramaBinaria);
 
@@ -49,16 +68,16 @@ public class Main {
                 mensaje = Presentacion.decodificarMensaje(resultado.bitsMensaje);
             }
 
-            Aplicacion.mostrarMensaje(mensaje, resultado);
+            if (!silencioso) {
+                Aplicacion.mostrarMensaje(mensaje, resultado);
+            }
             conexion.enviarRespuesta(Aplicacion.construirRespuesta(mensaje, resultado));
 
         } catch (IOException e) {
             System.err.println("Fallo de socket: " + e.getMessage());
-            System.err.println();
         } catch (RuntimeException e) {
             // Una trama mal formada no debe tumbar el receptor
             System.err.println("Trama descartada: " + e);
-            System.err.println();
         }
     }
 }
