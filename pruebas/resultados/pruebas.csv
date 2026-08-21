@@ -1,0 +1,31 @@
+mensaje,longitud_chars,longitud_bits,tasa_error_teor,errores_introducidos,errores_corregidos,bits_perdidos,overhead_pct,mensaje_recuperado,correcto
+Hi,2,16,0.0,0,0,0,75.0,Hi,True
+Hi,2,16,0.01,1,1,0,75.0,Hi,True
+Hi,2,16,0.05,4,3,3,75.0,Fi,False
+Hi,2,16,0.1,7,4,4,75.0,Bj,False
+Hi,2,16,0.2,9,4,5,75.0,Kb,False
+Hi,2,16,0.3,13,4,10,75.0,,False
+test,4,32,0.0,0,0,0,75.0,test,True
+test,4,32,0.01,1,1,0,75.0,test,True
+test,4,32,0.05,5,4,3,75.0,zest,False
+test,4,32,0.1,9,6,4,75.0,~fst,False
+test,4,32,0.2,12,6,8,75.0,wns,False
+test,4,32,0.3,22,7,16,75.0,¾s,False
+Hola Mundo,10,80,0.0,0,0,0,75.0,Hola Mundo,True
+Hola Mundo,10,80,0.01,2,2,0,75.0,Hola Mundo,True
+Hola Mundo,10,80,0.05,10,9,3,75.0,Fola Mundo,False
+Hola Mundo,10,80,0.1,19,13,10,75.0,Blla Mnd],False
+Hola Mundo,10,80,0.2,29,16,17,75.0,Kdl Mng^,False
+Hola Mundo,10,80,0.3,49,19,35,75.0,l§A%û7^,False
+Laboratorio de Redes,20,160,0.0,0,0,0,75.0,Laboratorio de Redes,True
+Laboratorio de Redes,20,160,0.01,3,3,0,75.0,Laboratorio de Redes,True
+Laboratorio de Redes,20,160,0.05,11,10,3,75.0,Baboratorio de Redes,False
+Laboratorio de Redes,20,160,0.1,30,22,13,75.0,Fbboraor[o de RUd%s,False
+Laboratorio de Redes,20,160,0.2,53,30,30,75.0,OjbòaoqXol5$R±d%,False
+Laboratorio de Redes,20,160,0.3,97,39,63,75.0,bõm$ú!XFìÜ-Z±aUQ,False
+Este es un mensaje mas largo para probar el comportamiento del sistema,70,560,0.0,0,0,0,75.0,Este es un mensaje mas largo para probar el comportamiento del sistema,True
+Este es un mensaje mas largo para probar el comportamiento del sistema,70,560,0.01,11,11,0,75.0,Este es un mensaje mas largo para probar el comportamiento del sistema,True
+Este es un mensaje mas largo para probar el comportamiento del sistema,70,560,0.05,40,39,3,75.0,Kste es un mensaje mas largo para probar el comportamiento del sistema,False
+Este es un mensaje mas largo para probar el comportamiento del sistema,70,560,0.1,87,68,32,75.0,Opte e u\ mensaZe`me3 largo yara pr/bar en conpartÑmiento dkl sistemQ,False
+Este es un mensaje mas largo para probar el comportamiento del sistema,70,560,0.2,173,105,89,75.0,Fxt e v_ ]m>wa¾e`ae7 laRgo {kra p¿leâ eN Wnar4Ñ]ietodkl@3is|mmQ,False
+Este es un mensaje mas largo para probar el comportamiento del sistema,70,560,0.3,290,123,180,75.0,t§i#µ&_Àí×~i¾`OH7PbUZg¹qòVdpo¼l5â [¦ neò<Ñ]ifÞ4ÿdknB1KsLmn,False
