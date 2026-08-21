@@ -1,9 +1,20 @@
 package Enlace;
 
-/* Codigo de Hamming -> m + r + 1 <= 2^r */
+/** Codigo de Hamming (n, m) con (m + r + 1) <= 2^r, aplicado por bloques. */
 public class Hamming {
 
-    /** Calcula el minimo r que cumple (m + r + 1) <= 2^r */
+    public static class Resultado {
+        public final String bitsMensaje;
+        public final int bitsCorregidos;
+        public final int erroresDetectadosSinCorregir;
+
+        Resultado(String bitsMensaje, int bitsCorregidos, int erroresDetectadosSinCorregir) {
+            this.bitsMensaje = bitsMensaje;
+            this.bitsCorregidos = bitsCorregidos;
+            this.erroresDetectadosSinCorregir = erroresDetectadosSinCorregir;
+        }
+    }
+
     public static int calcularR(int m) {
         int r = 1;
         while (m + r + 1 > (1 << r)) {
@@ -12,47 +23,71 @@ public class Hamming {
         return r;
     }
 
+    public static int bitsPorBloque(int m) {
+        return m + calcularR(m);
+    }
+
+    public static int numeroDeBloques(int longitudMensaje, int m) {
+        return (longitudMensaje + m - 1) / m;
+    }
+
     /**
-     * Verifica el codeword recibido, corrige 1 bit si detecta error,
-     * y devuelve solo los bits de datos (sin los bits de paridad).
+     * Recorre el payload bloque por bloque, corrige un bit por bloque cuando el
+     * sindrome lo senala y devuelve los primeros longitudMensaje bits de datos
+     * (el resto es el padding que agrego el emisor).
      */
-    public static String verificarYCorregir(String codewordStr, int m) {
-        int n = codewordStr.length();
-        int[] bits = new int[n + 1]; // 1-indexado; bits[0] no se usa
-        for (int i = 1; i <= n; i++) {
-            bits[i] = codewordStr.charAt(i - 1) - '0';
+    public static Resultado verificarYCorregir(String payload, int m, int longitudMensaje) {
+        int r = calcularR(m);
+        int n = m + r;
+        int bloques = numeroDeBloques(longitudMensaje, m);
+
+        if (payload.length() < bloques * n) {
+            throw new IllegalArgumentException(
+                    "Payload incompleto: se esperaban " + (bloques * n)
+                            + " bits y llegaron " + payload.length());
         }
 
-        int r = calcularR(m);
-        int sindrome = 0;
+        StringBuilder datos = new StringBuilder();
+        int corregidos = 0;
+        int detectadosSinCorregir = 0;
 
-        for (int j = 0; j < r; j++) {
-            int posParidad = 1 << j; // 1, 2, 4, 8, ...
-            int xor = 0;
-            for (int pos = 1; pos <= n; pos++) {
-                if ((pos & posParidad) != 0) {
-                    xor ^= bits[pos];
+        for (int b = 0; b < bloques; b++) {
+            int[] bits = new int[n + 1]; // 1-indexado
+            for (int i = 1; i <= n; i++) {
+                bits[i] = payload.charAt(b * n + i - 1) - '0';
+            }
+
+            int sindrome = 0;
+            for (int j = 0; j < r; j++) {
+                int posParidad = 1 << j;
+                int xor = 0;
+                for (int pos = 1; pos <= n; pos++) {
+                    if ((pos & posParidad) != 0) {
+                        xor ^= bits[pos];
+                    }
+                }
+                if (xor != 0) {
+                    sindrome += posParidad;
                 }
             }
-            if (xor != 0) {
-                sindrome += posParidad;
+
+            if (sindrome != 0) {
+                if (sindrome <= n) {
+                    bits[sindrome] ^= 1;
+                    corregidos++;
+                } else {
+                    // Sindrome fuera de rango: hubo mas de un error en el bloque
+                    detectadosSinCorregir++;
+                }
+            }
+
+            for (int pos = 1; pos <= n; pos++) {
+                if ((pos & (pos - 1)) != 0) {
+                    datos.append(bits[pos]);
+                }
             }
         }
 
-        // Si el sindrome no es 0, hay un bit erroneo en esa posicion -> se invierte
-        if (sindrome != 0 && sindrome <= n) {
-            bits[sindrome] ^= 1;
-        }
-
-        // Extraer solo los bits de datos (posiciones que NO son potencia de 2)
-        StringBuilder data = new StringBuilder();
-        for (int pos = 1; pos <= n; pos++) {
-            boolean esPotenciaDeDos = (pos & (pos - 1)) == 0;
-            if (!esPotenciaDeDos) {
-                data.append(bits[pos]);
-            }
-        }
-
-        return data.toString();
+        return new Resultado(datos.substring(0, longitudMensaje), corregidos, detectadosSinCorregir);
     }
 }

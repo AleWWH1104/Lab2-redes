@@ -1,99 +1,132 @@
-"""
-Hamming(7,4) - Código corrector de errores.
-Toma 4 bits de datos, añade 3 de paridad, total 7 bits.
-Puede detectar Y corregir 1 error en esos 7 bits.
-"""
+"""Codigo de Hamming (n, m) con (m + r + 1) <= 2^r, aplicado por bloques."""
+
+
+def calcular_r(m):
+    r = 1
+    while m + r + 1 > (1 << r):
+        r += 1
+    return r
+
+
+def _es_potencia_de_dos(pos):
+    return pos & (pos - 1) == 0
+
+
+def codificar_bloque(data_bits):
+    """m bits de datos -> n = m + r bits, paridades en posiciones potencia de 2."""
+    m = len(data_bits)
+    if m == 0:
+        raise ValueError("El bloque de datos no puede estar vacio")
+
+    r = calcular_r(m)
+    n = m + r
+    code = [0] * (n + 1)  # 1-indexado, code[0] no se usa
+
+    idx = 0
+    for pos in range(1, n + 1):
+        if not _es_potencia_de_dos(pos):
+            code[pos] = data_bits[idx]
+            idx += 1
+
+    # Paridad par: cada bit se elige para que el XOR de su grupo sea 0
+    for j in range(r):
+        p = 1 << j
+        xor = 0
+        for pos in range(1, n + 1):
+            if pos != p and (pos & p):
+                xor ^= code[pos]
+        code[p] = xor
+
+    return code[1:]
+
+
+def decodificar_bloque(codeword):
+    """Devuelve (data_bits, sindrome). Sindrome 0 = sin error, si no la posicion."""
+    n = len(codeword)
+    bits = [0] + list(codeword)
+
+    r = 0
+    while (1 << r) <= n:
+        r += 1
+
+    sindrome = 0
+    for j in range(r):
+        p = 1 << j
+        if p > n:
+            break
+        xor = 0
+        for pos in range(1, n + 1):
+            if pos & p:
+                xor ^= bits[pos]
+        if xor:
+            sindrome += p
+
+    if sindrome != 0 and sindrome <= n:
+        bits[sindrome] ^= 1
+
+    datos = [bits[pos] for pos in range(1, n + 1) if not _es_potencia_de_dos(pos)]
+    return datos, sindrome
+
+
+def codificar(binario, m):
+    """Aplica Hamming por bloques de m bits. El ultimo bloque se rellena con ceros."""
+    if m <= 0:
+        raise ValueError("m debe ser mayor que 0")
+
+    partes = []
+    for i in range(0, len(binario), m):
+        bloque = binario[i:i + m].ljust(m, "0")
+        datos = [int(b) for b in bloque]
+        partes.append("".join(str(b) for b in codificar_bloque(datos)))
+
+    return "".join(partes)
+
+
+def bits_por_bloque(m):
+    return m + calcular_r(m)
+
 
 def encode_hamming(data_bits):
-    """
-    Codifica 4 bits de datos usando Hamming(7,4).
-
-    Posiciones en el código Hamming (1-indexed):
-    1 → p1 (paridad)
-    2 → p2 (paridad)
-    3 → d1 (datos)
-    4 → p3 (paridad)
-    5 → d2 (datos)
-    6 → d3 (datos)
-    7 → d4 (datos)
-
-    Args:
-        data_bits: lista de 4 bits [d1, d2, d3, d4]
-
-    Returns:
-        lista de 7 bits (incluyendo paridades)
-    """
     if len(data_bits) != 4:
         raise ValueError("Hamming(7,4) necesita exactamente 4 bits de datos")
-
-    # Extraer datos
-    d1, d2, d3, d4 = data_bits
-
-    # Calcular paridades (paridad par = 0 si cantidad de 1s es par)
-    p1 = (d1 + d2 + d4) % 2  # cubre posiciones 1, 3, 5, 7
-    p2 = (d1 + d3 + d4) % 2  # cubre posiciones 2, 3, 6, 7
-    p3 = (d2 + d3 + d4) % 2  # cubre posiciones 4, 5, 6, 7
-
-    # Construir trama: [p1, p2, d1, p3, d2, d3, d4]
-    codeword = [p1, p2, d1, p3, d2, d3, d4]
-    return codeword
+    return codificar_bloque(data_bits)
 
 
 def decode_hamming(codeword):
-    """
-    Decodifica Hamming(7,4), detecta y corrige 1 error automáticamente.
-
-    Args:
-        codeword: lista de 7 bits (posiblemente con 1 error)
-
-    Returns:
-        (datos_corregidos, error_corregido)
-        - datos_corregidos: lista de 4 bits [d1, d2, d3, d4]
-        - error_corregido: posición del bit que se corrigió (0 si sin error)
-    """
     if len(codeword) != 7:
         raise ValueError("Hamming(7,4) decodifica exactamente 7 bits")
-
-    # Recalcular paridades basadas en lo que recibimos
-    p1 = (codeword[0] + codeword[2] + codeword[4] + codeword[6]) % 2
-    p2 = (codeword[1] + codeword[2] + codeword[5] + codeword[6]) % 2
-    p3 = (codeword[3] + codeword[4] + codeword[5] + codeword[6]) % 2
-
-    # El síndrome indica la posición del error (1-indexed)
-    # Si es 0, no hay error
-    syndrome = p1 * 1 + p2 * 2 + p3 * 4
-
-    corrected = codeword[:]
-    if syndrome != 0:
-        # Hay error en la posición 'syndrome' (convertir a 0-indexed)
-        error_pos = syndrome - 1
-        corrected[error_pos] = 1 - corrected[error_pos]
-
-    # Extraer datos: posiciones 3, 5, 6, 7 (índices 2, 4, 5, 6)
-    data = [corrected[2], corrected[4], corrected[5], corrected[6]]
-
-    return data, syndrome
+    return decodificar_bloque(codeword)
 
 
 if __name__ == "__main__":
-    # Test simple
-    print("=== Test Hamming(7,4) ===")
+    print("m    r    n    comprobacion")
+    for m in (4, 8, 16, 32, 64):
+        r = calcular_r(m)
+        print(f"{m:<4} {r:<4} {m + r:<4} {m}+{r}+1 = {m + r + 1} <= 2^{r} = {1 << r}")
 
-    # Datos originales
-    datos = [1, 0, 1, 1]
-    print(f"Datos originales: {datos}")
+    print()
+    for m in (4, 8, 16):
+        datos = [(i * 7 + 3) % 2 for i in range(m)]
+        code = codificar_bloque(datos)
+        fallas = 0
 
-    # Codificar
-    encoded = encode_hamming(datos)
-    print(f"Codificado (7 bits): {encoded}")
+        for pos in range(len(code)):
+            corrupto = code[:]
+            corrupto[pos] ^= 1
+            recuperado, sindrome = decodificar_bloque(corrupto)
+            if recuperado != datos or sindrome != pos + 1:
+                fallas += 1
 
-    # Simular error en posición 2
-    corrupted = encoded[:]
-    corrupted[2] = 1 - corrupted[2]
-    print(f"Con error en pos 3: {corrupted}")
+        limpio, sindrome = decodificar_bloque(code)
+        if limpio != datos or sindrome != 0:
+            fallas += 1
 
-    # Decodificar y corregir
-    decoded, error_pos = decode_hamming(corrupted)
-    print(f"Decodificado: {decoded}")
-    print(f"Error detectado en posición: {error_pos}")
-    print(f"¿Recuperó correctamente? {decoded == datos}")
+        estado = "ok" if fallas == 0 else f"{fallas} fallas"
+        print(f"m={m:<3} n={len(code):<3} correccion de 1 bit: {estado}")
+
+    print()
+    binario = "".join(format(ord(c), "08b") for c in "Hola")
+    for m in (4, 8, 16):
+        codificado = codificar(binario, m)
+        overhead = (len(codificado) / len(binario) - 1) * 100
+        print(f"m={m:<3} {len(binario)} bits -> {len(codificado)} bits, overhead {overhead:.1f}%")

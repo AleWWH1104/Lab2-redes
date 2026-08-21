@@ -1,0 +1,10 @@
+# Compilados de Java
+receptor/bin/
+*.class
+
+# Temporales de Python
+__pycache__/
+*.pyc
+
+# Guias
+docs/

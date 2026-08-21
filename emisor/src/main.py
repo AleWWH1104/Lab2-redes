@@ -1,226 +1,194 @@
-"""
-EMISOR - Cliente de socket TCP
-Aplicación de redes Laboratorio 2: Hamming + Fletcher
+"""Emisor: cliente TCP. Capas aplicacion, presentacion, enlace, ruido y transmision."""
 
-Flujo:
-1. Pedir mensaje al usuario
-2. Convertir a binario (Capa Presentación)
-3. Aplicar Hamming(7,4) (Capa Enlace)
-4. Aplicar ruido (Capa Ruido)
-5. Enviar por socket (Capa Transmisión)
-"""
-
-import socket
+import argparse
 import random
+import socket
 import sys
-from hamming import encode_hamming
 
-# ============================================================================
-# CAPA APLICACIÓN - Interfaz con usuario
-# ============================================================================
+import config
+import trama
+
 
 def solicitar_mensaje():
-    """Pide texto al usuario."""
-    msg = input("Ingresá el mensaje a enviar: ").strip()
+    msg = input("Mensaje: ").strip()
     if not msg:
-        print("Mensaje vacío. Saliendo.")
+        print("El mensaje no puede estar vacio.")
         sys.exit(1)
     return msg
 
 
-def solicitar_tasa_error():
-    """Pide tasa de error como fracción (ej: 1/100) o decimal (ej: 0.01)."""
+def solicitar_algoritmo():
+    while True:
+        entrada = input("Algoritmo [hamming/fletcher]: ").strip().lower()
+        if entrada in (trama.HAMMING, trama.FLETCHER):
+            return entrada
+        print("Opciones validas: hamming, fletcher")
+
+
+def solicitar_bloque(algoritmo):
+    if algoritmo == trama.HAMMING:
+        opciones = trama.BLOQUES_HAMMING
+        etiqueta = "Bits de datos por bloque [4/8/16, 0 = mensaje completo]: "
+    else:
+        opciones = trama.BLOQUES_FLETCHER
+        etiqueta = "Tamano de bloque [8/16/32]: "
+
     while True:
         try:
-            entrada = input("Tasa de error (ej: 1/100, 0.01, o 0 sin error): ").strip()
+            valor = int(input(etiqueta).strip())
+            if valor in opciones:
+                return valor
+        except ValueError:
+            pass
+        print(f"Opciones validas: {', '.join(str(o) for o in opciones)}")
 
-            # Intenta como fracción primero
-            if "/" in entrada:
-                partes = entrada.split("/")
-                if len(partes) == 2:
-                    num, den = int(partes[0]), int(partes[1])
-                    if den == 0:
-                        print("Denominador no puede ser 0.")
-                        continue
-                    return num / den
 
-            # Sino intenta como decimal
-            return float(entrada)
+def parsear_tasa(entrada):
+    entrada = entrada.strip()
+    if "/" in entrada:
+        num, den = entrada.split("/", 1)
+        den = int(den)
+        if den == 0:
+            raise ValueError("denominador cero")
+        return int(num) / den
+    return float(entrada)
+
+
+def solicitar_tasa_error():
+    while True:
+        try:
+            tasa = parsear_tasa(input("Tasa de error [1/100, 0.01, 0]: "))
+            if 0 <= tasa <= 1:
+                return tasa
+            print("La tasa debe estar entre 0 y 1.")
         except (ValueError, IndexError):
-            print("Ingresá fracción (1/100) o decimal (0.01)")
+            print("Formato invalido. Use una fraccion (1/100) o un decimal (0.01).")
 
-
-# ============================================================================
-# CAPA PRESENTACIÓN - Conversión de datos
-# ============================================================================
 
 def texto_a_binario(mensaje):
-    """Convierte texto a binario (ASCII 8 bits por carácter)."""
-    binario = ""
-    for char in mensaje:
-        # ASCII a 8 bits
-        binario += format(ord(char), "08b")
-    return binario
+    return "".join(format(ord(c), "08b") for c in mensaje)
 
 
-def binario_a_texto(binario):
-    """Convierte binario a texto (8 bits por carácter)."""
-    texto = ""
-    for i in range(0, len(binario), 8):
-        byte = binario[i:i+8]
-        if len(byte) == 8:
-            texto += chr(int(byte, 2))
-    return texto
+def aplicar_ruido(binario, tasa_error, rng):
+    bits = list(binario)
+    errores = 0
+    for i in range(len(bits)):
+        if rng.random() < tasa_error:
+            bits[i] = "0" if bits[i] == "1" else "1"
+            errores += 1
+    return "".join(bits), errores
 
 
-# ============================================================================
-# CAPA ENLACE - Codificación (Hamming)
-# ============================================================================
+def enviar_informacion(mensaje_trama, host, puerto):
+    with socket.create_connection((host, puerto)) as cliente:
+        cliente.sendall((mensaje_trama + "\n").encode("ascii"))
+        cliente.shutdown(socket.SHUT_WR)
 
-def aplicar_hamming_al_mensaje(binario):
-    """
-    Aplica Hamming(7,4) al mensaje completo.
-    Divide en bloques de 4 bits y codifica cada uno.
+        partes = []
+        while True:
+            datos = cliente.recv(4096)
+            if not datos:
+                break
+            partes.append(datos)
 
-    Returns:
-        (hamming_bits, positions_info) para reconstruir en receptor
-    """
-    hamming_bits = ""
-
-    # Procesar de 4 en 4 bits
-    for i in range(0, len(binario), 4):
-        bloque = binario[i:i+4]
-
-        # Si el último bloque es menor de 4 bits, rellenamos con 0
-        if len(bloque) < 4:
-            bloque = bloque + "0" * (4 - len(bloque))
-
-        # Convertir a lista de ints
-        datos = [int(b) for b in bloque]
-
-        # Codificar con Hamming
-        codeword = encode_hamming(datos)
-
-        # Agregar a la trama (7 bits)
-        hamming_bits += "".join(map(str, codeword))
-
-    return hamming_bits
+    return b"".join(partes).decode("utf-8").strip()
 
 
-# ============================================================================
-# CAPA RUIDO - Introducir errores
-# ============================================================================
+def mostrar_respuesta(respuesta):
+    if not respuesta:
+        print("El receptor cerro la conexion sin responder.")
+        return
 
-def aplicar_ruido(binario, tasa_error):
-    """
-    Introduce errores aleatorios en la trama.
-    Cada bit tiene probabilidad 'tasa_error' de voltearse.
-    """
-    ruido = list(binario)
-    errores_introducidos = 0
+    campos = respuesta.split("|", 4)
+    estado = campos[0]
 
-    for i in range(len(ruido)):
-        if random.random() < tasa_error:
-            ruido[i] = "0" if ruido[i] == "1" else "1"
-            errores_introducidos += 1
-
-    return "".join(ruido), errores_introducidos
-
-
-# ============================================================================
-# CAPA TRANSMISIÓN - Socket TCP
-# ============================================================================
-
-def construir_trama(longitud_original, hamming_bits, tasa_error_str):
-    """
-    Arma la trama completa para enviar.
-
-    Formato:
-    [LONG_MSG (16 bits fixed)] + [HAMMING_BITS] + [TASA_ERROR (string)]
-
-    Args:
-        longitud_original: cantidad de bits del mensaje original
-        hamming_bits: mensaje codificado con Hamming
-        tasa_error_str: string como "0.01"
-
-    Returns:
-        string con la trama completa (binario + metadata)
-    """
-    long_bin = format(longitud_original, "016b")  # 16 bits fixed (permite hasta 65535 bits)
-    trama = long_bin + hamming_bits + "|" + tasa_error_str
-    return trama
+    if estado == "OK" and len(campos) == 5:
+        print(f"  estado: mensaje recuperado")
+        print(f"  bits corregidos: {campos[3]}")
+        print(f"  mensaje: {campos[4]}")
+    elif estado == "ERROR" and len(campos) >= 4:
+        print(f"  estado: error no corregible")
+        print(f"  detalle: {campos[3]}")
+    else:
+        print(f"  {respuesta}")
 
 
-def enviar_por_socket(trama, host="127.0.0.1", puerto=5000):
-    """
-    Conecta al receptor y envía la trama.
+def construir_argumentos():
+    p = argparse.ArgumentParser(description="Emisor del laboratorio 2")
+    p.add_argument("--mensaje")
+    p.add_argument("--algoritmo", choices=[trama.HAMMING, trama.FLETCHER])
+    p.add_argument("--bloque", type=int)
+    p.add_argument("--tasa")
+    # Los defaults salen del .env compartido; estos flags lo sobrescriben
+    p.add_argument("--host", default=config.HOST)
+    p.add_argument("--puerto", type=int, default=config.PUERTO)
+    p.add_argument("--semilla", type=int, help="fija el ruido para repetir una prueba")
+    return p.parse_args()
 
-    Args:
-        trama: string con datos a enviar
-        host: IP del receptor
-        puerto: puerto donde escucha el receptor
-    """
-    try:
-        socket_cliente = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        print(f"Conectando a {host}:{puerto}...")
-        socket_cliente.connect((host, puerto))
-        print("✓ Conectado al receptor.")
-
-        # Enviar la trama (como bytes)
-        socket_cliente.send(trama.encode("utf-8"))
-        print("✓ Trama enviada.")
-
-        # Esperar respuesta del receptor
-        respuesta = socket_cliente.recv(1024).decode("utf-8")
-        print(f"\nRespuesta del receptor:\n{respuesta}")
-
-        socket_cliente.close()
-
-    except ConnectionRefusedError:
-        print(f"ERROR: No se pudo conectar a {host}:{puerto}")
-        print("¿El receptor está corriendo?")
-        sys.exit(1)
-    except Exception as e:
-        print(f"ERROR en socket: {e}")
-        sys.exit(1)
-
-
-# ============================================================================
-# MAIN - Orquestación del flujo
-# ============================================================================
 
 def main():
-    print("=" * 60)
-    print("EMISOR - Laboratorio 2 de Redes (Hamming)")
-    print("=" * 60)
+    args = construir_argumentos()
 
-    # CAPA APLICACIÓN
-    mensaje = solicitar_mensaje()
-    tasa_error = solicitar_tasa_error()
+    mensaje = args.mensaje if args.mensaje is not None else solicitar_mensaje()
+    algoritmo = args.algoritmo or solicitar_algoritmo()
 
-    print(f"\nMensaje: '{mensaje}'")
-    print(f"Tasa de error: {tasa_error}")
+    if args.bloque is not None:
+        opciones = (trama.BLOQUES_HAMMING if algoritmo == trama.HAMMING
+                    else trama.BLOQUES_FLETCHER)
+        if args.bloque not in opciones:
+            print(f"Bloque invalido para {algoritmo}. "
+                  f"Opciones: {', '.join(str(o) for o in opciones)}")
+            sys.exit(1)
+        bloque = args.bloque
+    else:
+        bloque = solicitar_bloque(algoritmo)
 
-    # CAPA PRESENTACIÓN
+    if args.tasa is not None:
+        try:
+            tasa_error = parsear_tasa(args.tasa)
+        except (ValueError, IndexError):
+            print("Tasa invalida.")
+            sys.exit(1)
+    else:
+        tasa_error = solicitar_tasa_error()
+
+    rng = random.Random(args.semilla)
+
     binario = texto_a_binario(mensaje)
-    longitud_original = len(binario)
-    print(f"\n[PRESENTACIÓN] Binario: {binario} ({longitud_original} bits)")
+    longitud = len(binario)
 
-    # CAPA ENLACE
-    hamming_bits = aplicar_hamming_al_mensaje(binario)
-    print(f"[ENLACE] Con Hamming: {len(hamming_bits)} bits")
+    try:
+        payload = trama.calcular_integridad(binario, algoritmo, bloque)
+        payload_ruidoso, errores = aplicar_ruido(payload, tasa_error, rng)
+        mensaje_trama = trama.construir(algoritmo, bloque, longitud, payload_ruidoso)
+    except ValueError as e:
+        print(f"Error: {e}")
+        sys.exit(1)
 
-    # CAPA RUIDO
-    hamming_ruidoso, errores = aplicar_ruido(hamming_bits, tasa_error)
-    print(f"[RUIDO] Errores introducidos: {errores} de {len(hamming_bits)} bits")
+    overhead = (len(payload) / longitud - 1) * 100
 
-    # CAPA TRANSMISIÓN
-    trama = construir_trama(longitud_original, hamming_ruidoso, f"{tasa_error:.4f}")
-    print(f"\n[TRANSMISIÓN] Trama lista ({len(trama)} caracteres)")
-    print(f"Primeros 50 chars: {trama[:50]}...")
+    print()
+    print(f"mensaje: {mensaje}")
+    print(f"algoritmo: {algoritmo}")
+    print(f"bloque: {bloque if bloque != 0 else f'mensaje completo ({longitud})'}")
+    print(f"tasa de error: {tasa_error}")
+    print(f"bits del mensaje: {longitud}")
+    print(f"bits del payload: {len(payload)} (overhead {overhead:.1f}%)")
+    print(f"bits alterados por el ruido: {errores}")
+    print(f"bits de la trama: {len(mensaje_trama)}")
 
-    # Enviar
-    enviar_por_socket(trama)
+    try:
+        respuesta = enviar_informacion(mensaje_trama, args.host, args.puerto)
+    except ConnectionRefusedError:
+        print(f"\nNo hay un receptor escuchando en {args.host}:{args.puerto}.")
+        sys.exit(1)
+    except OSError as e:
+        print(f"\nFallo de socket: {e}")
+        sys.exit(1)
+
+    print()
+    print("respuesta del receptor:")
+    mostrar_respuesta(respuesta)
 
 
 if __name__ == "__main__":

@@ -1,26 +1,64 @@
 import Enlace.Enlace;
+import java.io.IOException;
 
 public class Main {
 
-    // Puerto acordado con el emisor
-    private static final int PUERTO = 5000;
-
-    public static void main(String[] args) throws Exception {
-
-        // 1. Capa Transmision: recibe la trama cruda (bits) por el socket
-        Transmision transmision = new Transmision(PUERTO);
-        String tramaBinaria = transmision.recibirInformacion();
-
-        // 2. Capa Enlace: verifica integridad y corrige si el algoritmo lo permite
-        Enlace.Resultado resultado = Enlace.verificarIntegridad(tramaBinaria);
-
-        // 3. Capa Presentacion: si no hubo error, decodifica binario -> texto
-        String mensajeFinal = null;
-        if (!resultado.huboErrorNoCorregible) {
-            mensajeFinal = Presentacion.decodificarMensaje(resultado.bitsMensaje);
+    public static void main(String[] args) {
+        // El argumento de linea de comandos gana sobre el .env
+        int puerto = Config.getInt("PUERTO", 5000);
+        if (args.length > 0) {
+            try {
+                puerto = Integer.parseInt(args[0]);
+            } catch (NumberFormatException e) {
+                System.err.println("Puerto invalido: " + args[0]);
+                System.exit(1);
+            }
         }
 
-        // 4. Capa Aplicacion: muestra el mensaje o el error
-        Aplicacion.mostrarMensaje(mensajeFinal, resultado.huboErrorNoCorregible);
+        try (Transmision transmision = new Transmision(puerto)) {
+            System.out.println("Receptor escuchando en el puerto " + transmision.getPuerto());
+            System.out.println("Ctrl+C para detener.");
+            System.out.println();
+
+            while (true) {
+                atenderConexion(transmision);
+            }
+        } catch (IOException e) {
+            System.err.println("No se pudo abrir el puerto " + puerto + ": " + e.getMessage());
+            System.exit(1);
+        }
+    }
+
+    private static void atenderConexion(Transmision transmision) {
+        try (Transmision.Conexion conexion = transmision.esperarConexion()) {
+            String tramaBinaria = conexion.recibirInformacion();
+
+            if (tramaBinaria == null || tramaBinaria.isEmpty()) {
+                System.out.println("Conexion desde " + conexion.getOrigen() + " sin datos.");
+                System.out.println();
+                return;
+            }
+
+            System.out.println("Trama desde " + conexion.getOrigen()
+                    + " (" + tramaBinaria.length() + " bits)");
+
+            Enlace.Resultado resultado = Enlace.verificarIntegridad(tramaBinaria);
+
+            String mensaje = null;
+            if (!resultado.huboErrorNoCorregible) {
+                mensaje = Presentacion.decodificarMensaje(resultado.bitsMensaje);
+            }
+
+            Aplicacion.mostrarMensaje(mensaje, resultado);
+            conexion.enviarRespuesta(Aplicacion.construirRespuesta(mensaje, resultado));
+
+        } catch (IOException e) {
+            System.err.println("Fallo de socket: " + e.getMessage());
+            System.err.println();
+        } catch (RuntimeException e) {
+            // Una trama mal formada no debe tumbar el receptor
+            System.err.println("Trama descartada: " + e);
+            System.err.println();
+        }
     }
 }

@@ -1,20 +1,22 @@
-.PHONY: run test clean
+.PHONY: run test-hamming test-fletcher clean help
 
-# Ejecutar el emisor
+PYTHON ?= python3
+
 run:
-	cd src && python3 main.py
+	cd src && $(PYTHON) main.py
 
-# Test de Hamming
-test:
-	cd src && python3 hamming.py
+test-hamming:
+	cd src && $(PYTHON) hamming.py
 
-# Limpiar
+test-fletcher:
+	cd src && $(PYTHON) fletcher.py
+
 clean:
 	find . -type d -name __pycache__ -exec rm -rf {} + 2>/dev/null || true
 	find . -type f -name "*.pyc" -delete 2>/dev/null || true
 
 help:
-	@echo "Comandos disponibles:"
-	@echo "  make run    - Ejecutar el emisor"
-	@echo "  make test   - Test de Hamming"
-	@echo "  make clean  - Limpiar archivos temporales"
+	@echo "make run            ejecuta el emisor en modo interactivo"
+	@echo "make test-hamming   prueba local del codigo de Hamming"
+	@echo "make test-fletcher  prueba local del checksum de Fletcher"
+	@echo "make clean          borra los archivos temporales de Python"
