@@ -1,141 +1,182 @@
 """
-Genera gráficas a partir de los resultados de pruebas.
+Genera las graficas del laboratorio 2 a partir de pruebas/resultados/pruebas.csv.
+
+    python generar_graficas.py
 """
 
-import csv
+import argparse
+import os
+import sys
+
+import matplotlib
+matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-import numpy as np
+import pandas as pd
 
-# Leer datos
-csv_path = '/Users/anggiequezada/Desktop/UVG/Redes/lab2-redes/Lab2-redes/pruebas/resultados/pruebas.csv'
+RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ENTRADA = os.path.join(RAIZ, "pruebas", "resultados", "pruebas.csv")
+DESTINO = os.path.join(RAIZ, "pruebas", "graficas")
 
-datos = []
-with open(csv_path, 'r') as f:
-    reader = csv.DictReader(f)
-    for row in reader:
-        datos.append({
-            'mensaje': row['mensaje'],
-            'tasa': float(row['tasa_error_teor']),
-            'errores_intro': int(row['errores_introducidos']),
-            'errores_corr': int(row['errores_corregidos']),
-            'bits_perdidos': int(row['bits_perdidos']),
-            'overhead': float(row['overhead_pct']),
-            'correcto': row['correcto'] == 'True',
-        })
+ORDEN = ["hamming 4", "hamming 8", "hamming 16", "hamming global",
+         "fletcher 8", "fletcher 16", "fletcher 32"]
 
-# Agrupar por tasa de error
-tasas = sorted(set(d['tasa'] for d in datos))
-resultados_por_tasa = {tasa: [] for tasa in tasas}
+COLORES = {
+    "hamming 4": "#1f4e79",
+    "hamming 8": "#2e75b6",
+    "hamming 16": "#7ba7d7",
+    "hamming global": "#a9c4e4",
+    "fletcher 8": "#843c0c",
+    "fletcher 16": "#c55a11",
+    "fletcher 32": "#e8a87c",
+}
 
-for d in datos:
-    resultados_por_tasa[d['tasa']].append(d)
+TASA_FIJA = 0.01  # 1/100, usada en la grafica por tamano de mensaje
 
-# ============================================================================
-# GRÁFICA 1: Tasa de éxito vs Tasa de error
-# ============================================================================
 
-fig, ax = plt.subplots(figsize=(10, 6))
+def configuraciones_presentes(datos):
+    return [c for c in ORDEN if c in set(datos["configuracion"])]
 
-tasas_list = []
-exito_pct = []
 
-for tasa in tasas:
-    pruebas = resultados_por_tasa[tasa]
-    correctas = sum(1 for p in pruebas if p['correcto'])
-    pct = (correctas / len(pruebas)) * 100
-    tasas_list.append(tasa * 100)  # Convertir a porcentaje
-    exito_pct.append(pct)
+def grafica_exito_vs_error(datos, destino):
+    fig, ax = plt.subplots(figsize=(9, 5.5))
 
-ax.plot(tasas_list, exito_pct, marker='o', linewidth=2, markersize=8, color='#2E86AB')
-ax.set_xlabel('Tasa de Error (%)', fontsize=12)
-ax.set_ylabel('Tasa de Éxito (%)', fontsize=12)
-ax.set_title('Hamming(7,4): Recuperación vs. Tasa de Error', fontsize=14, fontweight='bold')
-ax.grid(True, alpha=0.3)
-ax.set_ylim(-5, 105)
+    for nombre in configuraciones_presentes(datos):
+        grupo = datos[datos["configuracion"] == nombre]
+        serie = grupo.groupby("tasa_error")["entregado_correcto"].mean() * 100
+        estilo = "--" if nombre.startswith("fletcher") else "-"
+        ax.plot(serie.index * 100, serie.values, marker="o", markersize=5,
+                linestyle=estilo, color=COLORES.get(nombre), label=nombre)
 
-plt.tight_layout()
-plt.savefig('/Users/anggiequezada/Desktop/UVG/Redes/lab2-redes/Lab2-redes/pruebas/graficas/tasa_exito.png', dpi=300)
-print("✓ Gráfica 1: tasa_exito.png")
+    ax.set_xlabel("Probabilidad de error por bit (%)")
+    ax.set_ylabel("Mensajes entregados correctamente (%)")
+    ax.set_title("Entrega correcta segun la probabilidad de error")
+    ax.set_ylim(-5, 105)
+    ax.grid(alpha=0.3)
+    ax.legend(fontsize=8, ncol=2)
 
-# ============================================================================
-# GRÁFICA 2: Errores introducidos vs Errores corregidos
-# ============================================================================
+    fig.tight_layout()
+    ruta = os.path.join(destino, "exito_vs_error.png")
+    fig.savefig(ruta, dpi=200)
+    plt.close(fig)
+    return ruta
 
-fig, ax = plt.subplots(figsize=(10, 6))
 
-for tasa in tasas:
-    pruebas = resultados_por_tasa[tasa]
-    errores_intro = [p['errores_intro'] for p in pruebas]
-    errores_corr = [p['errores_corr'] for p in pruebas]
+def grafica_overhead(datos, destino):
+    fig, ax = plt.subplots(figsize=(9, 5.5))
 
-    # Promedios
-    intro_prom = np.mean(errores_intro)
-    corr_prom = np.mean(errores_corr)
+    for nombre in configuraciones_presentes(datos):
+        grupo = datos[datos["configuracion"] == nombre]
+        serie = grupo.groupby("bits_mensaje")["overhead_pct"].mean()
+        estilo = "--" if nombre.startswith("fletcher") else "-"
+        ax.plot(serie.index, serie.values, marker="o", markersize=5,
+                linestyle=estilo, color=COLORES.get(nombre), label=nombre)
 
-    # Gráficar
-    ax.scatter([intro_prom], [corr_prom], s=150, label=f'{tasa*100:.0f}%', alpha=0.7)
+    ax.set_xlabel("Tamano del mensaje (bits)")
+    ax.set_ylabel("Overhead (%)")
+    ax.set_title("Bits de redundancia agregados segun el tamano del mensaje")
+    ax.grid(alpha=0.3)
+    ax.legend(fontsize=8, ncol=2)
 
-ax.set_xlabel('Errores Introducidos', fontsize=12)
-ax.set_ylabel('Errores Corregidos', fontsize=12)
-ax.set_title('Eficacia de Hamming(7,4)', fontsize=14, fontweight='bold')
-ax.legend(title='Tasa Error', loc='upper left')
-ax.grid(True, alpha=0.3)
+    fig.tight_layout()
+    ruta = os.path.join(destino, "overhead.png")
+    fig.savefig(ruta, dpi=200)
+    plt.close(fig)
+    return ruta
 
-# Diagonal de referencia (corrección perfecta)
-max_val = max(ax.get_xlim()[1], ax.get_ylim()[1])
-ax.plot([0, max_val], [0, max_val], 'r--', alpha=0.5, label='Corrección perfecta')
 
-plt.tight_layout()
-plt.savefig('/Users/anggiequezada/Desktop/UVG/Redes/lab2-redes/Lab2-redes/pruebas/graficas/errores_corregidos.png', dpi=300)
-print("✓ Gráfica 2: errores_corregidos.png")
+def grafica_exito_vs_tamano(datos, destino, tasa):
+    disponibles = sorted(datos["tasa_error"].unique())
+    tasa = min(disponibles, key=lambda t: abs(t - tasa))
+    subconjunto = datos[datos["tasa_error"] == tasa]
 
-# ============================================================================
-# GRÁFICA 3: Overflow (Overhead)
-# ============================================================================
+    fig, ax = plt.subplots(figsize=(9, 5.5))
 
-fig, ax = plt.subplots(figsize=(10, 6))
+    for nombre in configuraciones_presentes(subconjunto):
+        grupo = subconjunto[subconjunto["configuracion"] == nombre]
+        serie = grupo.groupby("bits_mensaje")["entregado_correcto"].mean() * 100
+        estilo = "--" if nombre.startswith("fletcher") else "-"
+        ax.plot(serie.index, serie.values, marker="o", markersize=5,
+                linestyle=estilo, color=COLORES.get(nombre), label=nombre)
 
-# El overhead es constante (75% para Hamming 7,4)
-overhead_prom = np.mean([d['overhead'] for d in datos])
+    ax.set_xlabel("Tamano del mensaje (bits)")
+    ax.set_ylabel("Mensajes entregados correctamente (%)")
+    ax.set_title(f"Entrega correcta segun el tamano del mensaje "
+                 f"(probabilidad de error {tasa:.4f})")
+    ax.set_ylim(-5, 105)
+    ax.grid(alpha=0.3)
+    ax.legend(fontsize=8, ncol=2)
 
-ax.bar(['Hamming(7,4)'], [overhead_prom], color='#A23B72', alpha=0.7, width=0.5)
-ax.set_ylabel('Overhead (%)', fontsize=12)
-ax.set_title('Overhead de Codificación', fontsize=14, fontweight='bold')
-ax.set_ylim(0, 100)
+    fig.tight_layout()
+    ruta = os.path.join(destino, "exito_vs_tamano.png")
+    fig.savefig(ruta, dpi=200)
+    plt.close(fig)
+    return ruta
 
-# Añadir etiqueta
-ax.text(0, overhead_prom + 2, f'{overhead_prom:.1f}%', ha='center', fontsize=12, fontweight='bold')
 
-plt.tight_layout()
-plt.savefig('/Users/anggiequezada/Desktop/UVG/Redes/lab2-redes/Lab2-redes/pruebas/graficas/overhead.png', dpi=300)
-print("✓ Gráfica 3: overhead.png")
+def grafica_desenlaces(datos, destino):
+    """Correcto / error detectado / fallo silencioso, por configuracion."""
+    nombres = configuraciones_presentes(datos)
 
-# ============================================================================
-# GRÁFICA 4: Bits perdidos vs Tasa error
-# ============================================================================
+    correcto, detectado, silencioso = [], [], []
+    for nombre in nombres:
+        grupo = datos[datos["configuracion"] == nombre]
+        n = len(grupo)
+        ok = grupo["entregado_correcto"].sum()
+        det = (grupo["detecto_error"] & ~grupo["entregado_correcto"]).sum()
+        correcto.append(ok / n * 100)
+        detectado.append(det / n * 100)
+        silencioso.append((n - ok - det) / n * 100)
 
-fig, ax = plt.subplots(figsize=(10, 6))
+    fig, ax = plt.subplots(figsize=(9, 5.5))
+    base = [0] * len(nombres)
 
-for mensaje in ['Hi', 'test', 'Hola Mundo']:
-    datos_msg = [d for d in datos if d['mensaje'] == mensaje]
-    tasas_msg = sorted(set(d['tasa'] for d in datos_msg))
-    bits_perdidos = []
+    ax.bar(nombres, correcto, color="#2e7d32", label="entregado correcto")
+    base = correcto
+    ax.bar(nombres, detectado, bottom=base, color="#f9a825", label="error detectado")
+    base = [a + b for a, b in zip(base, detectado)]
+    ax.bar(nombres, silencioso, bottom=base, color="#c62828", label="fallo silencioso")
 
-    for tasa in tasas_msg:
-        pruebas = [d for d in datos_msg if d['tasa'] == tasa]
-        prom = np.mean([p['bits_perdidos'] for p in pruebas])
-        bits_perdidos.append(prom)
+    ax.set_ylabel("Porcentaje de envios (%)")
+    ax.set_title("Desenlace de los envios, agregando todas las tasas de error")
+    ax.set_ylim(0, 100)
+    ax.tick_params(axis="x", rotation=20)
+    ax.legend(fontsize=9)
 
-    ax.plot([t*100 for t in tasas_msg], bits_perdidos, marker='o', label=mensaje, linewidth=2)
+    fig.tight_layout()
+    ruta = os.path.join(destino, "desenlaces.png")
+    fig.savefig(ruta, dpi=200)
+    plt.close(fig)
+    return ruta
 
-ax.set_xlabel('Tasa de Error (%)', fontsize=12)
-ax.set_ylabel('Bits Perdidos', fontsize=12)
-ax.set_title('Degradación vs. Tasa de Error', fontsize=14, fontweight='bold')
-ax.legend()
-ax.grid(True, alpha=0.3)
 
-plt.tight_layout()
-plt.savefig('/Users/anggiequezada/Desktop/UVG/Redes/lab2-redes/Lab2-redes/pruebas/graficas/bits_perdidos.png', dpi=300)
-print("✓ Gráfica 4: bits_perdidos.png")
+def main():
+    parser = argparse.ArgumentParser(description="Graficas del laboratorio 2")
+    parser.add_argument("--entrada", default=ENTRADA)
+    parser.add_argument("--destino", default=DESTINO)
+    parser.add_argument("--tasa", type=float, default=TASA_FIJA)
+    args = parser.parse_args()
 
-print("\n✓ Todas las gráficas generadas en pruebas/graficas/")
+    if not os.path.isfile(args.entrada):
+        print(f"No existe {args.entrada}")
+        print("Corre primero:  python test_automatico.py")
+        sys.exit(1)
+
+    datos = pd.read_csv(args.entrada)
+    for columna in ("entregado_correcto", "detecto_error"):
+        datos[columna] = datos[columna].astype(str).str.lower() == "true"
+
+    os.makedirs(args.destino, exist_ok=True)
+
+    rutas = [
+        grafica_exito_vs_error(datos, args.destino),
+        grafica_overhead(datos, args.destino),
+        grafica_exito_vs_tamano(datos, args.destino, args.tasa),
+        grafica_desenlaces(datos, args.destino),
+    ]
+
+    for ruta in rutas:
+        print(os.path.relpath(ruta, RAIZ))
+
+
+if __name__ == "__main__":
+    main()
